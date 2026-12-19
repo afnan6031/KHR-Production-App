@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { CachedImg } from './CachedImg';
 import { useData } from '../lib/data';
 import type { Task, TaskState } from '../lib/types';
 import { REJECT_PENALTY, errorText, fmtClock, fmtDate, graceEnd, notStarted, periodOf, roleClass, taskState, todayKey, type PeriodKind, type Score, fmtWhen } from '../lib/utils';
@@ -92,13 +93,13 @@ export function TaskItem({ task, now, showName, showChannel = true, onOpenChanne
         {ep && (
           <span className="att-ind">
             <span className="att-chip">{work?.icon} <span data-notr>{ep.title}</span></span>
-            {ep.thumbnail_url && <img src={ep.thumbnail_url} alt="" loading="lazy" />}
+            {ep.thumbnail_url && <CachedImg src={ep.thumbnail_url} alt="" loading="lazy" />}
           </span>
         )}
         {!ep && (nScripts > 0 || thumbs.length > 0) && (
           <span className="att-ind">
             {nScripts > 0 && <span className="att-chip">{nScripts} script{nScripts > 1 ? 's' : ''}</span>}
-            {thumbs.slice(0, 3).map((v) => <img key={v.id} src={v.thumbnail_url} alt={v.title} loading="lazy" />)}
+            {thumbs.slice(0, 3).map((v) => <CachedImg key={v.id} src={v.thumbnail_url} alt={v.title} loading="lazy" />)}
           </span>
         )}
       </button>

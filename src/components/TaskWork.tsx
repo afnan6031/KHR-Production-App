@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { CachedImg } from './CachedImg';
 import { useData } from '../lib/data';
 import type { Stage, Task, Video } from '../lib/types';
 import { imgbbReady, uploadToImgBB } from '../lib/imgbb';
@@ -301,7 +302,7 @@ export function TaskWorkSheet({ task, onClose }: { task: Task; onClose: () => vo
               {ep.thumbnail_url && <a className="btn sm" href={ep.thumbnail_url} target="_blank" rel="noopener noreferrer">🖼 Thumbnail</a>}
               {ep.youtube_url && <a className="btn sm" href={ep.youtube_url} target="_blank" rel="noopener noreferrer">▶ YouTube (title / SEO)</a>}
             </div>
-            {ep.thumbnail_url && <img className="fb-thumb" src={ep.thumbnail_url} alt="" />}
+            {ep.thumbnail_url && <CachedImg className="fb-thumb" src={ep.thumbnail_url} alt="" />}
             <p className="muted tiny m0">Video download kar ke Facebook par upload karein, phir us ka link yahan lagayein. EP ki baqi cheezein badal nahi sakte.</p>
           </div>
         )}

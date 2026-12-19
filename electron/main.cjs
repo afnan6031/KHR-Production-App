@@ -191,7 +191,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', () => { quitting = true; });
   app.whenReady().then(() => {
     // v11/v16: Catbox / Pixeldrain (music) aur Gemini (voiceover) — browser ki CORS rukawat ke baghair
-    session.defaultSession.webRequest.onHeadersReceived({ urls: ['https://catbox.moe/*', 'https://*.catbox.moe/*', 'https://pixeldrain.com/*', 'https://generativelanguage.googleapis.com/*'] }, (det, cb) => {
+    session.defaultSession.webRequest.onHeadersReceived({ urls: ['https://catbox.moe/*', 'https://*.catbox.moe/*', 'https://pixeldrain.com/*', 'https://generativelanguage.googleapis.com/*', 'https://i.ibb.co/*', 'https://*.ibb.co/*'] }, (det, cb) => {
       const h = { ...det.responseHeaders };
       for (const k of Object.keys(h)) if (k.toLowerCase().startsWith('access-control-')) delete h[k];
       h['Access-Control-Allow-Origin'] = ['*'];

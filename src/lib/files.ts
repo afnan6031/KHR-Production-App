@@ -5,6 +5,8 @@
  * - Android App (Capacitor): Documents/KHR folder + share sheet
  */
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { getCached, putCached } from './media';
+import { finish, progress, setSaving, startTask } from './downloads';
 
 type DesktopBridge = {
   fetchBytes?: (url: string) => Promise<{ type: string; bytes: Uint8Array }>;
@@ -40,9 +42,39 @@ export function normalizeMediaUrl(url: string): string {
   return u;
 }
 
-/** v20: Audio/media bytes ko Blob mein laana (agar direct <audio src> CORS ya format ki wajah se play na ho) */
+/** v24: network se blob laana, saath mein (loaded, total) bata'te hue. CORS/format masla ho to null. */
+export async function fetchBlobProgress(url: string, onProgress?: (loaded: number, total: number) => void, signal?: AbortSignal): Promise<Blob | null> {
+  const r = await fetch(url, { mode: 'cors', signal });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const total = Number(r.headers.get('content-length')) || 0;
+  const type = r.headers.get('content-type') || '';
+  if (!r.body || !onProgress) {
+    const b = await r.blob();
+    onProgress?.(b.size, b.size);
+    return b.size ? b : null;
+  }
+  const reader = r.body.getReader();
+  const parts: Uint8Array[] = [];
+  let loaded = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) { parts.push(value); loaded += value.length; onProgress(loaded, total); }
+  }
+  return loaded ? new Blob(parts as unknown as BlobPart[], { type }) : null;
+}
+
+/** v20/v24: Audio/media bytes ko Blob mein laana — pehle device ki copy, phir internet (aur copy save) */
 export async function fetchMediaBlob(rawUrl: string): Promise<Blob | null> {
   const url = normalizeMediaUrl(rawUrl);
+  const hit = await getCached(url);
+  if (hit) return hit;
+  const b = await fetchMediaBlobNet(url);
+  if (b) void putCached(url, b);
+  return b;
+}
+
+async function fetchMediaBlobNet(url: string): Promise<Blob | null> {
   const dk = desk();
   if (dk?.fetchBytes && isInternalMediaUrl(url)) {
     try {
@@ -118,51 +150,79 @@ export async function saveBlobFile(blob: Blob, name: string): Promise<string> {
 }
 
 /**
- * v20: Koi bhi media URL (image, video, audio, document) seedha app ke andar se download karein
- * — bina kisi external website page khole.
+ * v20/v24: Koi bhi media URL (image, video, audio, document) seedha app ke andar se download karein
+ * — bina kisi external website page khole. Progress (MB, raftar, baqi waqt) DownloadTray mein dikhta hai.
+ * Device mein copy ho to internet ke baghair foran save; download hone par copy cache bhi ho jati hai.
  */
 export async function downloadMediaUrl(rawUrl: string, name?: string): Promise<string> {
   const url = normalizeMediaUrl(rawUrl);
   const fallbackName = name || url.split('/').pop()?.split('?')[0] || 'khr-file';
-
-  // 1) Windows Electron app: Node bridge se (zero CORS)
-  const dk = desk();
-  if (dk?.fetchBytes && isInternalMediaUrl(url)) {
-    const r = await dk.fetchBytes(url);
-    const blob = new Blob([r.bytes as unknown as BlobPart], { type: r.type || 'application/octet-stream' });
-    return saveBlobFile(blob, ensureExt(fallbackName, r.type));
-  }
-
-  // 2) Direct CORS fetch (works on Web + Android for Pixeldrain & many hosts)
+  const { task, signal } = startTask(fallbackName);
+  const aborted = () => signal.aborted;
   try {
-    const r = await fetch(url, { mode: 'cors' });
-    if (r.ok) {
-      const blob = await r.blob();
-      if (blob.size > 0) return saveBlobFile(blob, ensureExt(fallbackName, blob.type));
+    // 0) device ki copy
+    const hit = await getCached(url);
+    if (hit) {
+      task.fromCache = true;
+      progress(task, hit.size, hit.size);
+      setSaving(task);
+      const msg = await saveBlobFile(hit, ensureExt(fallbackName, hit.type));
+      finish(task, 'done', msg);
+      return msg;
     }
-  } catch {
-    /* fallback neeche */
-  }
 
-  // 3) Android native HTTP fallback (no CORS restrictions)
-  if (Capacitor.isNativePlatform()) {
-    const res = await CapacitorHttp.get({ url, responseType: 'blob', connectTimeout: 25000, readTimeout: 180000 });
-    if (res.status >= 200 && res.status < 300 && res.data) {
-      const ctKey = Object.keys(res.headers || {}).find((k) => k.toLowerCase() === 'content-type');
-      const mime = ctKey ? String(res.headers[ctKey]) : 'application/octet-stream';
-      const blob = base64ToBlob(String(res.data), mime);
-      return saveBlobFile(blob, ensureExt(fallbackName, mime));
+    let blob: Blob | null = null;
+
+    // 1) seedhi stream (progress ke saath): PC, web, Android WebView
+    try {
+      blob = await fetchBlobProgress(url, (l, t) => progress(task, l, t), signal);
+    } catch (e) {
+      if (aborted()) throw new Error('Download cancel ho gaya');
+      /* CORS / network — neeche ke tareeqe */
     }
-  }
 
-  // 4) Web direct download fallback (Pixeldrain ?download triggers direct file download, no webpage)
-  const dlUrl = /^https:\/\/pixeldrain\.com\/api\/file\//i.test(url) ? url + '?download' : url;
-  const a = document.createElement('a');
-  a.href = dlUrl;
-  a.download = fallbackName;
-  a.rel = 'noopener noreferrer';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  return 'Download shuru ho gaya: ' + fallbackName;
+    // 2) Windows Electron: Node bridge (CORS ke baghair; progress nahi)
+    const dk = desk();
+    if (!blob && dk?.fetchBytes && isInternalMediaUrl(url)) {
+      const r = await dk.fetchBytes(url);
+      blob = new Blob([r.bytes as unknown as BlobPart], { type: r.type || 'application/octet-stream' });
+      progress(task, blob.size, blob.size);
+    }
+
+    // 3) Android native HTTP
+    if (!blob && Capacitor.isNativePlatform()) {
+      const res = await CapacitorHttp.get({ url, responseType: 'blob', connectTimeout: 25000, readTimeout: 180000 });
+      if (res.status >= 200 && res.status < 300 && res.data) {
+        const ctKey = Object.keys(res.headers || {}).find((k) => k.toLowerCase() === 'content-type');
+        const mime = ctKey ? String(res.headers[ctKey]) : 'application/octet-stream';
+        blob = base64ToBlob(String(res.data), mime);
+        progress(task, blob.size, blob.size);
+      }
+    }
+
+    if (blob) {
+      void putCached(url, blob);
+      setSaving(task);
+      const msg = await saveBlobFile(blob, ensureExt(fallbackName, blob.type));
+      finish(task, 'done', msg);
+      return msg;
+    }
+
+    // 4) Aakhri raasta: browser ka direct download (progress browser khud dikhata hai)
+    const dlUrl = /^https:\/\/pixeldrain\.com\/api\/file\//i.test(url) ? url + '?download' : url;
+    const a = document.createElement('a');
+    a.href = dlUrl;
+    a.download = fallbackName;
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    const msg = 'Download shuru ho gaya: ' + fallbackName;
+    finish(task, 'done', msg);
+    return msg;
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : 'Download nahi hua';
+    finish(task, signal.aborted ? 'cancel' : 'err', msg);
+    throw e;
+  }
 }

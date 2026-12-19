@@ -594,3 +594,39 @@ export async function analyzeVoiceSample(blob: Blob, label: string): Promise<Clo
   }
   throw new Error(lastErr);
 }
+
+/* ---------------- v24: Video Studio ke liye saada Gemini sawal (text / audio samajhna) ---------------- */
+export type GPart = { text: string } | { inlineData: { mimeType: string; data: string } };
+export async function audioPart(b: Blob): Promise<GPart> {
+  return { inlineData: { mimeType: audioMime(b), data: await blobToB64(b) } };
+}
+/** Gemini ko text/audio bhejo, jawab ka text wapas. Sirf wahi model jo is waqt chal rahe hain (discover) */
+export async function askGemini(parts: GPart[], opts: { temperature?: number; json?: boolean; signal?: AbortSignal } = {}): Promise<string> {
+  if (!GEMINI_KEY) throw new Error('Gemini API key nahi lagi. GitHub secret VITE_GEMINI_API_KEY check karein.');
+  const models = await discoverAnalysisModels();
+  let lastErr = 'Gemini se jawab nahi aaya.';
+  for (const m of models) {
+    try {
+      const res = await fetch(`${BASE}/models/${m}:generateContent`, {
+        method: 'POST',
+        signal: opts.signal,
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
+        body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: opts.temperature ?? 0.2, ...(opts.json ? { responseMimeType: 'application/json' } : {}) } })
+      });
+      if (!res.ok) {
+        const errJson = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+        lastErr = errJson?.error?.message || `Gemini HTTP ${res.status} (${m})`;
+        if (res.status === 401 || res.status === 403) break;
+        continue;
+      }
+      const j = await res.json();
+      const txt: string = j?.candidates?.[0]?.content?.parts?.map((pt: { text?: string }) => pt.text || '').join('\n') || '';
+      if (txt.trim()) return txt;
+      lastErr = 'Gemini ka jawab khali tha.';
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') throw e;
+      lastErr = e instanceof Error ? e.message : String(e);
+    }
+  }
+  throw new Error(lastErr);
+}

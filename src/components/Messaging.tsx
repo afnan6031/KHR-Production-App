@@ -7,6 +7,8 @@ import { mb } from '../lib/gofile';
 import { APP_TZ, dayLabel, errorText, fmtClock } from '../lib/utils';
 import { Avatar, ConfirmButton, Sheet, useBackHandler, useToast } from './ui';
 import { downloadMediaUrl, fetchMediaBlob, isInternalMediaUrl, normalizeMediaUrl } from '../lib/files';
+import { Capacitor } from '@capacitor/core';
+import { CachedImg } from './CachedImg';
 import { VideoCard, videoLinksIn } from './VideoUpload';
 
 
@@ -347,7 +349,7 @@ export function MessageFeed({ items, byId, onReply, canDelete, onDelete, onOpenU
           {!isEditing && m.body && docLinksIn(m.body).map((doc) => <DocCard key={doc.url} url={doc.url} name={doc.name} />)}
           {m.image_url && (
             <button className="fmsg-img" onClick={() => onImage?.(m.image_url!)} aria-label="Image bari dekhein">
-              <img src={m.image_url} alt="Bheji gayi image" loading="lazy" />
+              <CachedImg src={m.image_url} alt="Bheji gayi image" loading="lazy" />
             </button>
           )}
           {m.pinned_at && <span className="fmsg-pin">📌 Pinned</span>}
@@ -787,10 +789,15 @@ export function Composer({ placeholder, disabledNote, replyTo, onCancelReply, on
   );
 }
 
-/** Image bari dekhne ke liye */
+/**
+ * Image bari dekhne ke liye.
+ * v24: image hamesha window mein fit hoti hai; Download / Open in browser / Close wali patti hamesha nazar aati hai
+ * (window chhoti ho to image chhoti, patti wahi rehti). Image click par 100% / fit badalti hai.
+ */
 export function ImageViewer({ url, onClose, name }: { url: string; onClose: () => void; name?: string }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
+  const [full, setFull] = useState(false);
   useBackHandler(true, onClose);
   useEffect(() => {
     const k = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -803,12 +810,20 @@ export function ImageViewer({ url, onClose, name }: { url: string; onClose: () =
     catch (e) { toast(errorText(e)); }
     finally { setBusy(false); }
   }
+  function openBrowser() {
+    const target = normalizeMediaUrl(url);
+    window.open(target, Capacitor.isNativePlatform() ? '_system' : '_blank', 'noopener,noreferrer');
+  }
   return (
-    <div className="lightbox" onClick={onClose} role="dialog" aria-label="Image">
-      <img src={url} alt="" onClick={(e) => e.stopPropagation()} />
+    <div className="lightbox" role="dialog" aria-label="Image">
+      <div className={'lb-stage' + (full ? ' full' : '')} onClick={onClose}>
+        <CachedImg src={url} alt="" className="lb-img" onClick={(e) => { e.stopPropagation(); setFull((v) => !v); }} title={full ? 'Window mein fit karein' : 'Asli size par dekhein'} />
+      </div>
       <div className="lb-bar" onClick={(e) => e.stopPropagation()}>
         <button type="button" className="btn primary sm" disabled={busy} onClick={dl}>{busy ? 'Downloading…' : '⬇ Download'}</button>
-        <button type="button" className="btn sm" onClick={onClose}>Band karein</button>
+        <button type="button" className="btn sm" onClick={openBrowser}>🌐 Open in browser</button>
+        <button type="button" className="btn sm" onClick={() => setFull((v) => !v)}>{full ? '⤢ Fit' : '🔍 100%'}</button>
+        <button type="button" className="btn sm" onClick={onClose}>✕ Close</button>
       </div>
     </div>
   );

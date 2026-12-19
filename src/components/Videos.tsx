@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { CachedImg } from './CachedImg';
 import { useData } from '../lib/data';
 import { STAGES, type Stage, type Video } from '../lib/types';
 import { imgbbReady, uploadToImgBB } from '../lib/imgbb';
@@ -177,7 +178,7 @@ export function ChannelTools({ channelId, showToday = true, compact }: { channel
           {todays.slice(0, 4).map((v) => (
             <div key={v.id} className="mv-row">
               <button type="button" className="mv grow" onClick={() => setOpen({ kind: 'videos', tab: 'today', focus: v.id })} title={v.title}>
-                <span className="mv-img">{v.thumbnail_url ? <img src={v.thumbnail_url} alt="" loading="lazy" /> : <IconVideo />}</span>
+                <span className="mv-img">{v.thumbnail_url ? <CachedImg src={v.thumbnail_url} alt="" loading="lazy" /> : <IconVideo />}</span>
                 <span className="mv-body">
                   <span className="mv-t" data-notr>{v.title}</span>
                   <span className="mv-tags">
@@ -213,7 +214,7 @@ export function VideoTile({ v, onOpen, showDay }: { v: Video; onOpen: () => void
     <div className="vtile-wrap">
       <button type="button" className="vtile" onClick={onOpen}>
       <span className="vtile-img">
-        {v.thumbnail_url ? <img src={v.thumbnail_url} alt="" loading="lazy" /> : <span className="vtile-ph"><IconVideo /></span>}
+        {v.thumbnail_url ? <CachedImg src={v.thumbnail_url} alt="" loading="lazy" /> : <span className="vtile-ph"><IconVideo /></span>}
         <span className={'stage ' + v.stage}>{stageLabel(v.stage)}</span>
       </span>
       <span className="vtile-body">
@@ -453,7 +454,7 @@ export function VideoView({ video, canEdit, onEdit, onClose, inSheet }: { video:
       {video.thumbnail_url ? (
         <div className="viewer-img-wrap">
           <button className="viewer-img" onClick={() => setImg(true)} aria-label="Thumbnail bara dekhein">
-            <img src={video.thumbnail_url} alt={video.title} />
+            <CachedImg src={video.thumbnail_url} alt={video.title} />
           </button>
           <button
             type="button"

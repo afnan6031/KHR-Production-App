@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { CachedImg } from './CachedImg';
 import { createPortal } from 'react-dom';
 import type { Channel } from '../lib/types';
 import { DAYS_SHORT, scheduleText, todayKey, weekdayOf } from '../lib/utils';
@@ -186,7 +187,7 @@ export function Avatar({ name, url, online }: { name: string; url?: string; onli
   for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360;
   return (
     <span className={'av' + (url && !broken ? ' img' : '')} style={{ ['--h' as string]: String(h) }} aria-hidden="true">
-      {url && !broken ? <img src={url} alt="" loading="lazy" onError={() => setBroken(true)} /> : initials}
+      {url && !broken ? <CachedImg src={url} alt="" loading="lazy" onError={() => setBroken(true)} /> : initials}
       {online !== undefined && <i className={'presence' + (online ? ' on' : '')} />}
     </span>
   );
