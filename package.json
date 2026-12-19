@@ -1,8 +1,8 @@
 {
   "name": "khr-production",
   "private": true,
-  "version": "1.23.0",
-  "description": "KHR Production — video production team manager",
+  "version": "1.24.0",
+  "description": "KHR Production \u2014 video production team manager",
   "author": "KHR Production",
   "type": "module",
   "main": "electron/main.cjs",
@@ -10,7 +10,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "android:prepare": "npm run build && node scripts/prepare-android.mjs"
+    "android:prepare": "npm run build && node scripts/prepare-android.mjs",
+    "test:video": "npx --yes tsx tools/video-tests/render-test.ts"
   },
   "dependencies": {
     "@capacitor/android": "7.6.9",
@@ -20,14 +21,22 @@
     "@capacitor/local-notifications": "7.0.3",
     "@capacitor/push-notifications": "7.0.3",
     "@capacitor/share": "7.0.4",
+    "@fontsource/oswald": "^5.3.1",
+    "@fontsource/playfair-display": "^5.3.1",
     "@supabase/supabase-js": "2.50.5",
+    "mp4-muxer": "^5.1.3",
     "react": "18.3.1",
-    "react-dom": "18.3.1"
+    "react-dom": "18.3.1",
+    "topojson-client": "^3.1.0",
+    "us-atlas": "^3.0.1",
+    "world-atlas": "^2.0.2"
   },
   "devDependencies": {
     "@capacitor/cli": "7.6.9",
+    "@types/geojson": "^7946.0.16",
     "@types/react": "18.3.31",
     "@types/react-dom": "18.3.7",
+    "@types/topojson-client": "^3.1.5",
     "@vitejs/plugin-react": "4.7.0",
     "typescript": "5.9.3",
     "vite": "5.4.21",
