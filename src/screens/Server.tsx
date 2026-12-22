@@ -5,6 +5,7 @@ import type { DirectMessage, Profile, ServerChannel } from '../lib/types';
 import { errorText, fmtClock, fmtDate } from '../lib/utils';
 import { Avatar, ConfirmButton, Logo, Seg, Sheet, useBackHandler, useToast } from '../components/ui';
 import { Composer, ImageViewer, MessageFeed, UserAvatar, dispatchChatDrop, roleTone, type FeedItem } from '../components/Messaging';
+import { CachedBg } from '../components/CachedImg';
 
 /* ---------- server channel "naye message" (har device par yaad) ---------- */
 const SEEN_EVENT = 'khr-sseen';
@@ -478,7 +479,7 @@ function ProfileCard({ userId, onClose, onMessage }: { userId: string; onClose: 
   return (
     <Sheet title="Profile" onClose={onClose}>
       <div className="pcard">
-        <div className="pcard-banner" style={p.banner_url ? { backgroundImage: `url("${p.banner_url}")` } : undefined} />
+        <CachedBg className="pcard-banner" url={p.banner_url} />
         <div className="pcard-av big"><UserAvatar id={userId} status /></div>
         <div className="pcard-body">
           <h2 data-notr>{p.full_name || 'Member'}{p.is_owner && ' 👑'}</h2>

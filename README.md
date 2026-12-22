@@ -678,3 +678,11 @@ npm run android:prepare           # android/ project tayyar (Android Studio se k
 6. **Channel pause** — sirf owner. Team ko card dikhta rehta hai, lekin task pending / daily work mein nahi aate; dobara chalu karne par aaj se kaam shuru.
 
 **Zaroori:** Supabase > SQL Editor mein `supabase/update-v24-holiday-pause.sql` ek baar Run karein (chutti + pause + push text). Is ke baghair app chalti rahegi lekin chutti / pause kaam nahi karenge.
+
+---
+
+## v25
+
+- **Offline media disk cache (Windows):** jo image / file ek dafa aa gayi wo app ke folder (`KHR-Cache`, exe ke saath; ijazat na ho to AppData) mein save hoti hai — PC restart ke baad aur internet ke baghair bhi dikhti hai. Profile photos, banners aur thumbnails pehle se khud save hoti hain. Android / web par IndexedDB (persistent storage maangi jati hai).
+- Settings > Theme mein "Offline storage": kitni files, folder, aur saaf karne ka button.
+- Chutti ke buttons ab sirf channel card / channel screen par hain (Pending section se hata diye).

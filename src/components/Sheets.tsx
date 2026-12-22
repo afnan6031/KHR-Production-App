@@ -12,6 +12,8 @@ import { DAYS_LONG, channelTimeline, errorText, fmtDate, fmtTime, roleClass, rol
 import { Avatar, ConfirmButton, Seg, Sheet, useTheme, useToast } from './ui';
 import { Select } from './Select';
 import { GlassFxPick } from './GlassFxPick';
+import { CachedBg } from './CachedImg';
+import { CacheInfo } from './CacheInfo';
 
 /* ================= Channel create / edit ================= */
 export function ChannelSheet({ channel, onClose, onSaved }: { channel: Channel | null; onClose: () => void; onSaved: (id: string) => void }) {
@@ -532,12 +534,12 @@ export function ProfileSheet({ onClose, onSignOut, onProgress, onRecords }: { on
       {view === 'profile' && (
         <>
           <div className="pcard mine">
-            <div className="pcard-banner" style={me?.banner_url ? { backgroundImage: `url("${me.banner_url}")` } : undefined}>
+            <CachedBg className="pcard-banner" url={me?.banner_url}>
               <div className="pcard-banner-btns">
                 <button type="button" className="btn sm" disabled={!!up || !imgbbReady} onClick={() => bnRef.current?.click()}>{up === 'banner' ? 'Upload…' : me?.banner_url ? 'Banner badlein' : '+ Banner'}</button>
                 {me?.banner_url && <button type="button" className="btn sm" onClick={() => d.updateMyProfile({ banner_url: '' }).catch((e) => toast(errorText(e)))}>✕</button>}
               </div>
-            </div>
+            </CachedBg>
             <div className="pcard-av big"><Avatar name={me?.full_name || 'Owner'} url={me?.avatar_url || undefined} /></div>
             <div className="pcard-body">
               <h2 data-notr>{me?.full_name}</h2>
@@ -714,6 +716,7 @@ export function ProfileSheet({ onClose, onSignOut, onProgress, onRecords }: { on
               <GlassFxPick />
             </>
           )}
+          <CacheInfo />
         </div>
       )}
 

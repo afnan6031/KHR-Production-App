@@ -3,6 +3,7 @@ import { supabase } from './supabase';
 import { FB_ROLE } from './types';
 import type { Channel, ChannelHoliday, DeadlineRequest, DirectMessage, FriendRequest, Member, Message, MusicPlaylist, MusicPlaylistItem, MusicTrack, Perf, Prefs, Profile, ServerChannel, ServerChannelMember, ServerMessage, Status, Task, Video } from './types';
 import { addDays, perfIndex, todayKey, type PerfIndex } from './utils';
+import { prewarmImages } from './mediaCache';
 import { isLocalId, isNetErr, loadOutbox, loadSnapshot, newLocalId, saveOutbox, saveSnapshot, type OutItem, type OutKind } from './offline';
 
 type Tables = {
@@ -530,6 +531,14 @@ export function DataProvider({ uid, children }: { uid: string; children: ReactNo
     (channelId: string, userId: string = uid) => t.channel_members.find((m) => m.channel_id === channelId && m.user_id === userId)?.roles || [],
     [t.channel_members, uid]
   );
+
+  // v25: profile photos / banners / thumbnails pehle se app ki storage mein (offline ke liye)
+  useEffect(() => {
+    prewarmImages([
+      ...t.profiles.flatMap((p) => [p.avatar_url, p.banner_url]),
+      ...t.videos.slice(-60).map((v) => v.thumbnail_url)
+    ]);
+  }, [t.profiles, t.videos]);
 
   // v24: chutti / pause
   const heldDays = useMemo(() => new Set(t.channel_holidays.map((h) => h.channel_id + '|' + h.day)), [t.channel_holidays]);

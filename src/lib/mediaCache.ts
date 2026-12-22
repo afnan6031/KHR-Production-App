@@ -32,9 +32,41 @@ function open(): Promise<IDBDatabase> {
 export const cacheKey = (url: string) => normalizeMediaUrl(url).replace(/#.*$/, '');
 const cacheable = (url: string) => /^https?:\/\//i.test(url);
 
+/** Windows app: asli disk cache (app ka folder) — restart ke baad bhi bacha rehta hai */
+interface DiskBridge {
+  cacheGet?: (url: string) => Promise<{ type: string; bytes: Uint8Array } | null>;
+  cachePut?: (url: string, bytes: Uint8Array, type: string) => Promise<boolean>;
+  cacheFetch?: (url: string) => Promise<boolean>;
+  cacheInfo?: () => Promise<{ dir: string; bytes: number; count: number }>;
+  cacheClear?: () => Promise<boolean>;
+}
+const disk = (): DiskBridge | undefined => (window as unknown as { khrDesktop?: DiskBridge }).khrDesktop;
+
+// storage ko "persistent" maango taake browser / WebView bhari hone par khud na mitaye
+let askedPersist = false;
+function askPersist() {
+  if (askedPersist) return;
+  askedPersist = true;
+  try { void navigator.storage?.persist?.(); } catch { /* koi baat nahi */ }
+}
+
 export async function cacheGet(url: string): Promise<Blob | null> {
   if (!cacheable(url)) return null;
+  const b = await cacheGetIdb(url);
+  if (b) return b;
+  const dk = disk();
+  if (dk?.cacheGet) {
+    try {
+      const r = await dk.cacheGet(cacheKey(url));
+      if (r?.bytes?.length) return new Blob([r.bytes as unknown as BlobPart], { type: r.type || 'application/octet-stream' });
+    } catch { /* agla */ }
+  }
+  return null;
+}
+
+async function cacheGetIdb(url: string): Promise<Blob | null> {
   try {
+    askPersist();
     const db = await open();
     const key = cacheKey(url);
     return await new Promise<Blob | null>((resolve) => {
@@ -57,6 +89,7 @@ export async function cacheGet(url: string): Promise<Blob | null> {
 
 export async function cacheHas(url: string): Promise<boolean> {
   if (!cacheable(url)) return false;
+  if (disk()?.cacheGet) return !!(await cacheGet(url));
   try {
     const db = await open();
     return await new Promise<boolean>((resolve) => {
@@ -72,6 +105,10 @@ export async function cacheHas(url: string): Promise<boolean> {
 let putsSinceCheck = 0;
 export async function cachePut(url: string, blob: Blob): Promise<void> {
   if (!cacheable(url) || !blob.size || blob.size > CACHE_MAX_ITEM) return;
+  const dk = disk();
+  if (dk?.cachePut) {
+    try { void dk.cachePut(cacheKey(url), new Uint8Array(await blob.arrayBuffer()), blob.type); } catch { /* agla */ }
+  }
   try {
     const db = await open();
     await new Promise<void>((resolve) => {
@@ -118,7 +155,11 @@ async function evict(): Promise<void> {
   }
 }
 
-export async function cacheSize(): Promise<{ bytes: number; count: number }> {
+export async function cacheSize(): Promise<{ bytes: number; count: number; dir?: string }> {
+  const dk = disk();
+  if (dk?.cacheInfo) {
+    try { return await dk.cacheInfo(); } catch { /* neeche */ }
+  }
   try {
     const db = await open();
     return await new Promise((resolve) => {
@@ -138,6 +179,7 @@ export async function cacheSize(): Promise<{ bytes: number; count: number }> {
 }
 
 export async function cacheClear(): Promise<void> {
+  try { await disk()?.cacheClear?.(); } catch { /* koi baat nahi */ }
   try {
     const db = await open();
     await new Promise<void>((resolve) => {
@@ -174,6 +216,8 @@ export async function warmImage(url: string): Promise<void> {
   if (!cacheable(k) || inflight.has(k) || mem.has(k)) return;
   inflight.add(k);
   try {
+    const dk = disk();
+    if (dk?.cacheFetch) { await dk.cacheFetch(k); return; } // main process: CORS ke baghair, disk par
     if (await cacheHas(k)) return;
     const r = await fetch(k, { mode: 'cors' });
     if (!r.ok) return;
@@ -184,4 +228,20 @@ export async function warmImage(url: string): Promise<void> {
   } finally {
     inflight.delete(k);
   }
+}
+
+/** Profile photos, banners, thumbnails waghera pehle se save kar lo taake offline bhi sab dikhe (3 ek saath, halka) */
+const warmQueue: string[] = [];
+let warmRunning = 0;
+export function prewarmImages(urls: (string | null | undefined)[]) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  for (const u of urls) if (u && cacheable(u) && !warmQueue.includes(u)) warmQueue.push(u);
+  const pump = () => {
+    while (warmRunning < 3 && warmQueue.length) {
+      const u = warmQueue.shift()!;
+      warmRunning++;
+      warmImage(u).finally(() => { warmRunning--; window.setTimeout(pump, 150); });
+    }
+  };
+  window.setTimeout(pump, 2500); // app khulte hi load na dalo
 }
