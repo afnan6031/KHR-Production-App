@@ -5,8 +5,8 @@
  * - Android App (Capacitor): Documents/KHR folder + share sheet
  */
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
-import { getCached, putCached } from './media';
-import { finish, progress, setSaving, startTask } from './downloads';
+import { trackDownload, type DlTracker } from './downloads';
+import { cacheGet, cachePut } from './mediaCache';
 
 type DesktopBridge = {
   fetchBytes?: (url: string) => Promise<{ type: string; bytes: Uint8Array }>;
@@ -42,35 +42,13 @@ export function normalizeMediaUrl(url: string): string {
   return u;
 }
 
-/** v24: network se blob laana, saath mein (loaded, total) bata'te hue. CORS/format masla ho to null. */
-export async function fetchBlobProgress(url: string, onProgress?: (loaded: number, total: number) => void, signal?: AbortSignal): Promise<Blob | null> {
-  const r = await fetch(url, { mode: 'cors', signal });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  const total = Number(r.headers.get('content-length')) || 0;
-  const type = r.headers.get('content-type') || '';
-  if (!r.body || !onProgress) {
-    const b = await r.blob();
-    onProgress?.(b.size, b.size);
-    return b.size ? b : null;
-  }
-  const reader = r.body.getReader();
-  const parts: Uint8Array[] = [];
-  let loaded = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (value) { parts.push(value); loaded += value.length; onProgress(loaded, total); }
-  }
-  return loaded ? new Blob(parts as unknown as BlobPart[], { type }) : null;
-}
-
-/** v20/v24: Audio/media bytes ko Blob mein laana — pehle device ki copy, phir internet (aur copy save) */
+/** v20: Audio/media bytes ko Blob mein laana (agar direct <audio src> CORS ya format ki wajah se play na ho) */
 export async function fetchMediaBlob(rawUrl: string): Promise<Blob | null> {
   const url = normalizeMediaUrl(rawUrl);
-  const hit = await getCached(url);
+  const hit = await cacheGet(url);
   if (hit) return hit;
   const b = await fetchMediaBlobNet(url);
-  if (b) void putCached(url, b);
+  if (b) void cachePut(url, b); // audio ek dafa chal gaya to offline bhi chalegi
   return b;
 }
 
@@ -149,66 +127,93 @@ export async function saveBlobFile(blob: Blob, name: string): Promise<string> {
   return saved || 'Share se save kar lein: ' + safe;
 }
 
+/** Network se file laana — kitna aaya / kul kitna / speed tracker ko batate hue */
+async function streamFetch(url: string, tr: DlTracker): Promise<Blob | null> {
+  const r = await fetch(url, { mode: 'cors', signal: tr.signal });
+  if (!r.ok) return null;
+  const total = Number(r.headers.get('content-length') || 0);
+  const type = r.headers.get('content-type') || '';
+  if (!r.body) {
+    const b = await r.blob();
+    tr.update(b.size, b.size || total);
+    return b;
+  }
+  const reader = r.body.getReader();
+  const parts: Uint8Array[] = [];
+  let loaded = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      parts.push(value);
+      loaded += value.length;
+      tr.update(loaded, total);
+    }
+  }
+  tr.update(loaded, total || loaded);
+  return new Blob(parts as unknown as BlobPart[], { type: type.split(';')[0] });
+}
+
 /**
  * v20/v24: Koi bhi media URL (image, video, audio, document) seedha app ke andar se download karein
- * — bina kisi external website page khole. Progress (MB, raftar, baqi waqt) DownloadTray mein dikhta hai.
- * Device mein copy ho to internet ke baghair foran save; download hone par copy cache bhi ho jati hai.
+ * — bina kisi external website page khole. v24: live progress (MB, speed) + app ki storage mein save (offline ke liye).
  */
 export async function downloadMediaUrl(rawUrl: string, name?: string): Promise<string> {
   const url = normalizeMediaUrl(rawUrl);
   const fallbackName = name || url.split('/').pop()?.split('?')[0] || 'khr-file';
-  const { task, signal } = startTask(fallbackName);
-  const aborted = () => signal.aborted;
+  const tr = trackDownload(fallbackName);
   try {
-    // 0) device ki copy
-    const hit = await getCached(url);
-    if (hit) {
-      task.fromCache = true;
-      progress(task, hit.size, hit.size);
-      setSaving(task);
-      const msg = await saveBlobFile(hit, ensureExt(fallbackName, hit.type));
-      finish(task, 'done', msg);
+    // 0) pehle se app ki storage mein hai? internet ki zaroorat nahi
+    const cached = await cacheGet(url);
+    if (cached) {
+      tr.fromCache();
+      tr.update(cached.size, cached.size);
+      const msg = await saveBlobFile(cached, ensureExt(fallbackName, cached.type));
+      tr.done(msg);
       return msg;
     }
 
     let blob: Blob | null = null;
-
-    // 1) seedhi stream (progress ke saath): PC, web, Android WebView
+    // 1) seedha fetch (stream): progress milta hai
     try {
-      blob = await fetchBlobProgress(url, (l, t) => progress(task, l, t), signal);
+      blob = await streamFetch(url, tr);
     } catch (e) {
-      if (aborted()) throw new Error('Download cancel ho gaya');
-      /* CORS / network — neeche ke tareeqe */
+      if (tr.signal.aborted) throw new Error('Download cancel ho gaya');
+      /* fallback neeche */
+    }
+    let mime = blob?.type || '';
+
+    // 2) Windows app: Node bridge (CORS ke baghair) — is mein % nahi aata
+    if ((!blob || !blob.size) && desk()?.fetchBytes && isInternalMediaUrl(url)) {
+      try {
+        const r = await desk()!.fetchBytes!(url);
+        if (r?.bytes?.length) {
+          mime = r.type || 'application/octet-stream';
+          blob = new Blob([r.bytes as unknown as BlobPart], { type: mime });
+          tr.update(blob.size, blob.size);
+        }
+      } catch { /* agla */ }
     }
 
-    // 2) Windows Electron: Node bridge (CORS ke baghair; progress nahi)
-    const dk = desk();
-    if (!blob && dk?.fetchBytes && isInternalMediaUrl(url)) {
-      const r = await dk.fetchBytes(url);
-      blob = new Blob([r.bytes as unknown as BlobPart], { type: r.type || 'application/octet-stream' });
-      progress(task, blob.size, blob.size);
-    }
-
-    // 3) Android native HTTP
-    if (!blob && Capacitor.isNativePlatform()) {
+    // 3) Android native HTTP (CORS ke baghair)
+    if ((!blob || !blob.size) && Capacitor.isNativePlatform()) {
       const res = await CapacitorHttp.get({ url, responseType: 'blob', connectTimeout: 25000, readTimeout: 180000 });
       if (res.status >= 200 && res.status < 300 && res.data) {
         const ctKey = Object.keys(res.headers || {}).find((k) => k.toLowerCase() === 'content-type');
-        const mime = ctKey ? String(res.headers[ctKey]) : 'application/octet-stream';
+        mime = ctKey ? String(res.headers[ctKey]) : 'application/octet-stream';
         blob = base64ToBlob(String(res.data), mime);
-        progress(task, blob.size, blob.size);
+        tr.update(blob.size, blob.size);
       }
     }
 
-    if (blob) {
-      void putCached(url, blob);
-      setSaving(task);
-      const msg = await saveBlobFile(blob, ensureExt(fallbackName, blob.type));
-      finish(task, 'done', msg);
+    if (blob && blob.size > 0) {
+      void cachePut(url, blob); // offline ke liye app ki storage mein bhi
+      const msg = await saveBlobFile(blob, ensureExt(fallbackName, mime || blob.type));
+      tr.done(msg);
       return msg;
     }
 
-    // 4) Aakhri raasta: browser ka direct download (progress browser khud dikhata hai)
+    // 4) Web direct download fallback (Pixeldrain ?download se seedha file)
     const dlUrl = /^https:\/\/pixeldrain\.com\/api\/file\//i.test(url) ? url + '?download' : url;
     const a = document.createElement('a');
     a.href = dlUrl;
@@ -218,11 +223,11 @@ export async function downloadMediaUrl(rawUrl: string, name?: string): Promise<s
     a.click();
     a.remove();
     const msg = 'Download shuru ho gaya: ' + fallbackName;
-    finish(task, 'done', msg);
+    tr.done(msg);
     return msg;
   } catch (e) {
-    const msg = e instanceof Error ? e.message : 'Download nahi hua';
-    finish(task, signal.aborted ? 'cancel' : 'err', msg);
+    const m = e instanceof Error ? e.message : 'Download nahi hua';
+    tr.fail(m);
     throw e;
   }
 }

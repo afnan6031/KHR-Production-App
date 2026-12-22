@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
@@ -10,8 +10,6 @@ import { HomeScreen, TeamScreen } from './screens/Home';
 import { LeaderboardScreen, ProgressScreen } from './screens/Progress';
 import { ChatReviewSheet, ServerScreen, useServerBadge } from './screens/Server';
 import { VoiceStudio } from './screens/Voice';
-// v24: Video Studio bhari hai (map, fonts, encoder) — sirf pehli baar kholne par load hoti hai
-const VideoStudio = lazy(() => import('./screens/VideoStudio'));
 import { ChannelSheet, PerfSheet, ProfileSheet } from './components/Sheets';
 import { MusicProvider, useMusic } from './components/Music';
 import { applyPrefs } from './lib/appearance';
@@ -42,6 +40,7 @@ export default function App() {
   if (!ready) return <Splash />;
   return (
     <ToastProvider>
+      <DownloadTray />
       {session ? (
         <DataProvider key={session.user.id} uid={session.user.id}>
           <NotificationsProvider>
@@ -53,7 +52,6 @@ export default function App() {
       ) : (
         <AuthScreen />
       )}
-      <DownloadTray />
     </ToastProvider>
   );
 }
@@ -66,7 +64,7 @@ function Splash() {
   );
 }
 
-type Tab = 'home' | 'cards' | 'channels' | 'team' | 'rank' | 'progress' | 'server' | 'voice' | 'video';
+type Tab = 'home' | 'cards' | 'channels' | 'team' | 'rank' | 'progress' | 'server' | 'voice';
 type SheetState = { kind: 'channel'; id: string | null } | { kind: 'perf' } | { kind: 'profile' } | null;
 type Mode = 'owner' | 'personal';
 const MODE_KEY = 'khr-mode';
@@ -160,12 +158,6 @@ const ICON = {
       <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" />
     </svg>
   ),
-  video: (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="3" y="5" width="13" height="14" rx="2.5" />
-      <path d="m16 10 5-3v10l-5-3z" />
-    </svg>
-  ),
   team: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
       <circle cx="9" cy="8" r="3.5" />
@@ -191,8 +183,6 @@ function Shell({ mode, setMode }: { mode: Mode | null; setMode: (m: Mode) => voi
   // v16: Voiceover studio bhi zinda rehta hai — awaaz ban rahi ho aur tab badlein to rukti nahi
   const [voVisited, setVoVisited] = useState(false);
   useEffect(() => { if (tab === 'voice') setVoVisited(true); }, [tab]);
-  const [viVisited, setViVisited] = useState(false);
-  useEffect(() => { if (tab === 'video') setViVisited(true); }, [tab]);
   // mode badla to dashboard se shuru
   const firstMode = useRef(true);
   useEffect(() => {
@@ -361,8 +351,7 @@ function Shell({ mode, setMode }: { mode: Mode | null; setMode: (m: Mode) => voi
         { k: 'team', label: 'Team', icon: ICON.team, badge: pending },
         { k: 'rank', label: 'Ranking', icon: ICON.rank },
         { k: 'server', label: 'Server', icon: ICON.server, badge: serverBadge },
-        { k: 'voice', label: 'Voiceover', icon: ICON.voice },
-        { k: 'video', label: 'Video', icon: ICON.video }
+        { k: 'voice', label: 'Voiceover', icon: ICON.voice }
       ]
     : [
         { k: 'home', label: 'Aaj', icon: ICON.home },
@@ -370,8 +359,7 @@ function Shell({ mode, setMode }: { mode: Mode | null; setMode: (m: Mode) => voi
         { k: 'rank', label: 'Ranking', icon: ICON.rank },
         { k: 'progress', label: 'Progress', icon: ICON.progress },
         { k: 'server', label: 'Server', icon: ICON.server, badge: serverBadge },
-        { k: 'voice', label: 'Voiceover', icon: ICON.voice },
-        { k: 'video', label: 'Video', icon: ICON.video }
+        { k: 'voice', label: 'Voiceover', icon: ICON.voice }
       ];
 
   const serverOn = tab === 'server' && !channel && !openUser;
@@ -391,7 +379,7 @@ function Shell({ mode, setMode }: { mode: Mode | null; setMode: (m: Mode) => voi
   else if (tab === 'team' && d.isOwner) body = <TeamScreen openProgress={openProgress} />;
   else if (tab === 'cards') body = <MyCardsScreen openChannel={open} />;
   else if (tab === 'rank') body = <LeaderboardScreen openProgress={openProgress} />;
-  else if (tab === 'server' || tab === 'voice' || tab === 'video') body = <></>;
+  else if (tab === 'server' || tab === 'voice') body = <></>;
   else if (tab === 'progress') body = <ProgressScreen userId={d.uid} openChannel={open} />;
   else body = <HomeScreen openChannel={open} openProgress={openProgress} goTeam={() => go('team')} newChannel={() => setSheet({ kind: 'channel', id: null })} />;
 
@@ -427,11 +415,6 @@ function Shell({ mode, setMode }: { mode: Mode | null; setMode: (m: Mode) => voi
         {(voVisited || (tab === 'voice' && !channel && !openUser)) && (
           <div className="vo-keep" style={{ display: tab === 'voice' && !channel && !openUser ? 'block' : 'none' }}>
             <VoiceStudio />
-          </div>
-        )}
-        {(viVisited || (tab === 'video' && !channel && !openUser)) && (
-          <div className="vo-keep" style={{ display: tab === 'video' && !channel && !openUser ? 'block' : 'none' }}>
-            <Suspense fallback={<p className="muted" style={{ padding: 20 }}>Video Studio khul raha hai…</p>}><VideoStudio /></Suspense>
           </div>
         )}
         {(srvVisited || serverOn) && (

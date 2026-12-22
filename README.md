@@ -665,3 +665,16 @@ npm run android:prepare           # android/ project tayyar (Android Studio se k
 - **Liquid Glass lens:** box ke kinare par peechhe ka background boond ki tarah mura hua dikhta hai (`src/lib/glassfx.ts`, sirf Chromium: Chrome / Android / Windows app). Settings > Glass mein "Glass quality": Auto / Lens / Fast.
 - **FPS:** cards par `contrast()/brightness()` filter hata diye; Auto mode scroll slow ho to khud lens -> blur -> flat karta hai.
 - **Sharpness:** images ka `optimize-contrast` rendering hata diya (jagged thumbnails), crop output aur blurred wallpaper ka resolution barha diya.
+
+---
+
+## v24 — naye features
+
+1. **Channel card ki chat mein image / video / audio / file** — Messages mein ab 🖼 🎬 🎵 📎 buttons (aur drag & drop) hain, progress bar ke saath.
+2. **Image viewer** — image poori window mein fit hoti hai; Download / Browser mein kholein / Band karein buttons har size mein nazar aate hain.
+3. **Download progress** — neeche tray mein: % bar, kitne MB / kul MB, speed (MB/s), baqi waqt, cancel.
+4. **Offline media** — jo image / video / audio dekh li ya download ki wo app ki storage (IndexedDB, max 800 MB, purani khud hat jati hain) mein save hoti hai; internet ke baghair bhi dikhti / chalti hai.
+5. **Chutti** — Manager (ya owner) card, channel screen ya Pending board se "🏖 Aaj chutti" lagaye. Us din us channel ka koi task nahi banta / dikhta; na complete, na expire, na score kam. 📅 se aane wale dino ki chutti.
+6. **Channel pause** — sirf owner. Team ko card dikhta rehta hai, lekin task pending / daily work mein nahi aate; dobara chalu karne par aaj se kaam shuru.
+
+**Zaroori:** Supabase > SQL Editor mein `supabase/update-v24-holiday-pause.sql` ek baar Run karein (chutti + pause + push text). Is ke baghair app chalti rahegi lekin chutti / pause kaam nahi karenge.

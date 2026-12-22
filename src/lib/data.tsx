@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { supabase } from './supabase';
 import { FB_ROLE } from './types';
-import type { Channel, DeadlineRequest, DirectMessage, FriendRequest, Member, Message, MusicPlaylist, MusicPlaylistItem, MusicTrack, Perf, Prefs, Profile, ServerChannel, ServerChannelMember, ServerMessage, Status, Task, Video } from './types';
+import type { Channel, ChannelHoliday, DeadlineRequest, DirectMessage, FriendRequest, Member, Message, MusicPlaylist, MusicPlaylistItem, MusicTrack, Perf, Prefs, Profile, ServerChannel, ServerChannelMember, ServerMessage, Status, Task, Video } from './types';
 import { addDays, perfIndex, todayKey, type PerfIndex } from './utils';
 import { isLocalId, isNetErr, loadOutbox, loadSnapshot, newLocalId, saveOutbox, saveSnapshot, type OutItem, type OutKind } from './offline';
 
@@ -9,6 +9,7 @@ type Tables = {
   profiles: Profile[];
   channels: Channel[];
   channel_members: Member[];
+  channel_holidays: ChannelHoliday[];
   performance: Perf[];
   videos: Video[];
   tasks: Task[];
@@ -24,11 +25,11 @@ type Tables = {
   direct_messages: DirectMessage[];
 };
 type TableName = keyof Tables;
-const TABLES: TableName[] = ['profiles', 'channels', 'channel_members', 'performance', 'videos', 'tasks', 'messages', 'deadline_requests', 'music_tracks', 'music_playlists', 'music_playlist_items',
+const TABLES: TableName[] = ['profiles', 'channels', 'channel_members', 'channel_holidays', 'performance', 'videos', 'tasks', 'messages', 'deadline_requests', 'music_tracks', 'music_playlists', 'music_playlist_items',
   'server_channels', 'server_channel_members', 'server_messages', 'friend_requests', 'direct_messages'];
 /** Chat wale tables: naya message aaye to poora table dobara load karne ke bajaye bas wahi row jod do */
 const INCREMENTAL: TableName[] = ['messages', 'server_messages', 'direct_messages'];
-const EMPTY: Tables = { profiles: [], channels: [], channel_members: [], performance: [], videos: [], tasks: [], messages: [], deadline_requests: [], music_tracks: [], music_playlists: [], music_playlist_items: [],
+const EMPTY: Tables = { profiles: [], channels: [], channel_members: [], channel_holidays: [], performance: [], videos: [], tasks: [], messages: [], deadline_requests: [], music_tracks: [], music_playlists: [], music_playlist_items: [],
   server_channels: [], server_channel_members: [], server_messages: [], friend_requests: [], direct_messages: [] };
 
 export interface ServerChannelInput {
@@ -102,6 +103,12 @@ interface DataCtx extends Tables {
   reload: () => Promise<void>;
   saveChannel: (c: ChannelInput) => Promise<string>;
   deleteChannel: (id: string) => Promise<void>;
+  /** v24: chutti — us din us channel ka koi task nahi (na complete, na expire, na score) */
+  isHoliday: (channelId: string, day?: string) => boolean;
+  canMarkHoliday: (channelId: string) => boolean;
+  setHoliday: (channelId: string, day: string, on: boolean) => Promise<void>;
+  /** v24: channel pause (sirf owner) */
+  setPaused: (channelId: string, paused: boolean) => Promise<void>;
   savePerf: (channelId: string, entries: { user_id: string; role: string; pct: number }[]) => Promise<void>;
   saveVideo: (v: VideoInput) => Promise<string>;
   deleteVideo: (id: string) => Promise<void>;
@@ -218,6 +225,8 @@ export function DataProvider({ uid, children }: { uid: string; children: ReactNo
       if (spec.since) q = q.gte(spec.since[0], spec.since[1]);
       (spec.order || []).forEach(([col, asc]) => { q = q.order(col, { ascending: asc }); });
       const { data, error } = await q.range(from, Math.min(from + PAGE, spec.max) - 1);
+      // v24: chutti wali table abhi database mein na bani ho (SQL update baaqi) to app na ruke
+      if (error && name === 'channel_holidays') break;
       if (error) throw error;
       const got = data || [];
       rows.push(...got);
@@ -522,6 +531,28 @@ export function DataProvider({ uid, children }: { uid: string; children: ReactNo
     [t.channel_members, uid]
   );
 
+  // v24: chutti / pause
+  const heldDays = useMemo(() => new Set(t.channel_holidays.map((h) => h.channel_id + '|' + h.day)), [t.channel_holidays]);
+  const isHoliday = useCallback((channelId: string, day: string = todayKey()) => heldDays.has(channelId + '|' + day), [heldDays]);
+  const canMarkHoliday = useCallback(
+    (channelId: string) => isOwner || (t.channel_members.find((m) => m.channel_id === channelId && m.user_id === uid)?.roles || []).includes('Manager'),
+    [isOwner, t.channel_members, uid]
+  );
+  /** pause / chutti wale channel ke pending tasks screen, score aur leaderboard mein nahi aate */
+  const shownTasks = useMemo(() => {
+    const paused = new Map(t.channels.filter((c) => c.paused).map((c) => [c.id, c.paused_at ? new Date(c.paused_at).getTime() : 0]));
+    if (!paused.size && !heldDays.size) return t.tasks;
+    const GRACE = 24 * 3600 * 1000;
+    return t.tasks.filter((x) => {
+      if (x.status !== 'pending') return true;
+      if (x.kind === 'daily' && heldDays.has(x.channel_id + '|' + x.day)) return false;
+      const at = paused.get(x.channel_id);
+      if (at === undefined) return true;
+      // pause se pehle ke expire ho chuke tasks ka record rahe; jo pause ke waqt zinda the wo chhup jate hain
+      return !at || new Date(x.due_at).getTime() + GRACE <= at;
+    });
+  }, [t.tasks, t.channels, heldDays]);
+
   const saveChannel = useCallback(
     async (c: ChannelInput) => {
       const row = {
@@ -558,6 +589,7 @@ export function DataProvider({ uid, children }: { uid: string; children: ReactNo
 
   const value: DataCtx = {
     ...t,
+    tasks: shownTasks,
     loading,
     offline,
     pendingCount: outVer >= 0 ? outbox.current.filter((o) => !o.failed).length : 0,
@@ -582,6 +614,16 @@ export function DataProvider({ uid, children }: { uid: string; children: ReactNo
     async deleteChannel(id) {
       must(await supabase.from('channels').delete().eq('id', id));
       await reload();
+    },
+    isHoliday,
+    canMarkHoliday,
+    async setHoliday(channelId, day, on) {
+      must(await supabase.rpc('set_channel_holiday', { p_channel: channelId, p_day: day, p_on: on }));
+      await Promise.all([fetchTable('channel_holidays'), fetchTable('tasks')]);
+    },
+    async setPaused(channelId, paused) {
+      must(await supabase.rpc('set_channel_paused', { p_channel: channelId, p_paused: paused }));
+      await Promise.all([fetchTable('channels'), fetchTable('tasks')]);
     },
     async savePerf(channelId, entries) {
       const day = todayKey();

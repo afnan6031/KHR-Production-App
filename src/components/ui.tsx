@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { CachedImg } from './CachedImg';
 import { createPortal } from 'react-dom';
 import type { Channel } from '../lib/types';
 import { DAYS_SHORT, scheduleText, todayKey, weekdayOf } from '../lib/utils';
+import { CachedImg } from './CachedImg';
 
 /** Har 30 second mein naya "abhi ka time", taake Pending → Expired khud badle */
 export function useNow(intervalMs = 30000): number {

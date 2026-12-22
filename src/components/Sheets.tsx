@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type React from 'react';
 import { CropSheet } from './Cropper';
 import { GmailBox, SecurityPasswordBox, useAccountInfo } from './Account';
-import { OfflineStorageBox } from './OfflineStorage';
 import { supabase } from '../lib/supabase';
 import { APP_VERSION, checkAppUpdate, type UpdateResult } from '../lib/updater';
 import { applyPrefs, reapplyTint } from '../lib/appearance';
@@ -572,7 +571,6 @@ export function ProfileSheet({ onClose, onSignOut, onProgress, onRecords }: { on
             <button className="btn primary block" type="submit" disabled={busy}>{busy ? 'Save ho raha hai…' : 'Save karein'}</button>
           </form>
           <SecurityPasswordBox acc={acc} />
-          <OfflineStorageBox />
         </div>
       )}
 

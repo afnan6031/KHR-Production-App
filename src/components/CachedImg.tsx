@@ -1,47 +1,38 @@
 import { useEffect, useState, type ImgHTMLAttributes } from 'react';
-import { fetchMediaBlob } from '../lib/files';
-import { getCached, warmCache, cacheKey } from '../lib/media';
+import { blobUrlFor, cacheGet, memUrl, warmImage } from '../lib/mediaCache';
 
 /**
- * v24: Image jo ek baar khul gayi wo device mein save ho jati hai.
- * Internet na ho to wahi save ki hui copy dikhti hai (live link par depend nahi).
- * Local (data:/blob:) ya app ki apni images ko ye chhoo'ta nahi.
+ * v24: <img> jo ek dafa dekhne ke baad app ki storage mein save ho jati hai.
+ * Internet na ho to bhi wahi image dikhti hai (live internet par nirbhar nahi).
  */
-const remote = (u: string) => /^https?:\/\//i.test(u);
-
 export function CachedImg({ src, onError, onLoad, ...rest }: ImgHTMLAttributes<HTMLImageElement> & { src: string }) {
-  // remote link ho to pehle device ki copy dekhte hain (chhota sa intezar), tab tak koi network request nahi
-  const [shown, setShown] = useState<string>(() => (remote(src) ? '' : src));
-  const [failed, setFailed] = useState(false);
+  const [cur, setCur] = useState<string>(() => memUrl(src) || src);
 
   useEffect(() => {
     let alive = true;
-    let obj = '';
-    setFailed(false);
-    if (!remote(src)) { setShown(src); return; }
-    setShown('');
-    (async () => {
-      const hit = await getCached(src);
-      if (!alive) return;
-      setFailed(false);
-      if (hit) { obj = URL.createObjectURL(hit); setShown(obj); }
-      else setShown(src);
-    })();
-    return () => { alive = false; if (obj) URL.revokeObjectURL(obj); };
+    const m = memUrl(src);
+    if (m) { setCur(m); return; }
+    setCur(src);
+    cacheGet(src).then((b) => {
+      if (alive && b) setCur(blobUrlFor(src, b));
+    });
+    return () => { alive = false; };
   }, [src]);
 
   return (
     <img
       {...rest}
-      src={failed || !shown ? undefined : shown}
-      data-offline-key={remote(src) ? cacheKey(src) : undefined}
+      src={cur}
       onLoad={(e) => {
-        // pehli baar online dikhi — ab device mein save kar lo (background)
-        if (remote(src) && shown === src) void warmCache(src, fetchMediaBlob);
+        if (cur === src) void warmImage(src); // network se aayi to save kar lo
         onLoad?.(e);
       }}
       onError={(e) => {
-        setFailed(true);
+        // network fail: pehle cache dekho; wahan bhi na ho tabhi "toota hua" maano
+        if (cur === src) {
+          cacheGet(src).then((b) => (b ? setCur(blobUrlFor(src, b)) : onError?.(e)));
+          return;
+        }
         onError?.(e);
       }}
     />

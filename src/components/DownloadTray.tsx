@@ -1,48 +1,41 @@
-import { cancelTask, dismiss, useDownloads, type DlTask } from '../lib/downloads';
-import { fmtBytes } from '../lib/media';
+import { cancelDownload, dismissDownload, fmtBytes, fmtEta, fmtSpeed, useDownloads } from '../lib/downloads';
 
-/** v24: download ki line — kitne MB mein se kitne ho gaye, raftar, aur kitna waqt baqi */
-function eta(t: DlTask): string {
-  if (!t.total || t.speed < 1) return '';
-  const s = Math.max(0, Math.round((t.total - t.loaded) / t.speed));
-  if (s < 60) return s + ' sec baqi';
-  return Math.floor(s / 60) + ' min ' + (s % 60) + ' sec baqi';
-}
-
-function Row({ t }: { t: DlTask }) {
-  const pct = t.total ? Math.min(100, Math.round((t.loaded / t.total) * 100)) : 0;
-  const run = t.state === 'run';
-  let line = '';
-  if (t.state === 'save') line = 'Save ho raha hai…';
-  else if (t.state === 'done') line = t.fromCache ? 'Device se save ho gaya' : 'Download mukammal · ' + fmtBytes(t.loaded);
-  else if (t.state === 'err') line = t.msg || 'Download nahi hua';
-  else if (t.state === 'cancel') line = 'Cancel ho gaya';
-  else {
-    const speed = t.speed > 0 ? ' · ' + fmtBytes(t.speed) + '/s' : '';
-    line = (t.total ? fmtBytes(t.loaded) + ' / ' + fmtBytes(t.total) + ' (' + pct + '%)' : fmtBytes(t.loaded)) + speed + (eta(t) ? ' · ' + eta(t) : '');
-  }
-  return (
-    <div className={'dl-row ' + t.state} role="status">
-      <div className="dl-top">
-        <b className="dl-name" data-notr title={t.name}>{t.name}</b>
-        {run ? (
-          <button type="button" className="dl-x" onClick={() => cancelTask(t.id)} aria-label="Download rokein" title="Rokein">✕</button>
-        ) : (
-          <button type="button" className="dl-x" onClick={() => dismiss(t.id)} aria-label="Band" title="Band">✕</button>
-        )}
-      </div>
-      <div className={'dl-bar' + (run && !t.total ? ' ind' : '')}><i style={{ width: (t.state === 'done' || t.state === 'save' ? 100 : pct) + '%' }} /></div>
-      <small className="dl-line" data-notr>{line}</small>
-    </div>
-  );
-}
-
+/** v24: neeche (screen ke kinare) chalte hue downloads: naam, % bar, kitne MB / kul MB, speed, baqi waqt, cancel */
 export function DownloadTray() {
   const list = useDownloads();
   if (!list.length) return null;
   return (
-    <div className="dl-tray" aria-live="polite">
-      {list.map((t) => <Row key={t.id} t={t} />)}
+    <div className="dl-tray" role="region" aria-label="Downloads" aria-live="polite">
+      {list.map((it) => {
+        const pct = it.total ? Math.min(100, Math.round((it.loaded / it.total) * 100)) : 0;
+        const eta = fmtEta(it);
+        return (
+          <div key={it.id} className={'dl-card ' + it.status}>
+            <div className="row between">
+              <span className="dl-name one-line" data-notr>{it.status === 'done' ? '✅' : it.status === 'err' ? '⚠' : '⬇'} {it.name}</span>
+              {it.status === 'run' ? (
+                <button type="button" className="x" onClick={() => cancelDownload(it.id)} aria-label="Download cancel">×</button>
+              ) : (
+                <button type="button" className="x" onClick={() => dismissDownload(it.id)} aria-label="Band">×</button>
+              )}
+            </div>
+            {it.status === 'run' && (
+              <>
+                <div className="dl-track" aria-hidden="true"><i className={it.total ? '' : 'indet'} style={it.total ? { width: pct + '%' } : undefined} /></div>
+                <div className="row between dl-meta num">
+                  <b>{it.total ? pct + '%' : '…'}</b>
+                  <span>{fmtBytes(it.loaded)}{it.total ? ' / ' + fmtBytes(it.total) : ''}</span>
+                </div>
+                <div className="row between dl-meta2 num">
+                  <span>{it.from === 'cache' ? '📦 Phone ki storage se' : it.speed ? fmtSpeed(it.speed) : 'Shuru ho raha hai…'}</span>
+                  <span>{eta ? eta + ' baqi' : ''}</span>
+                </div>
+              </>
+            )}
+            {it.status !== 'run' && <div className="dl-meta2">{it.msg}</div>}
+          </div>
+        );
+      })}
     </div>
   );
 }

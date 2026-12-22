@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type React from 'react';
+import { createPortal } from 'react-dom';
 import { useData } from '../lib/data';
 import { imgbbReady, uploadToImgBB } from '../lib/imgbb';
 import { PdUploadCancelled, normalizePixeldrainUrl, uploadToPixeldrain, type PdProgress } from '../lib/pixeldrain';
@@ -7,9 +8,8 @@ import { mb } from '../lib/gofile';
 import { APP_TZ, dayLabel, errorText, fmtClock } from '../lib/utils';
 import { Avatar, ConfirmButton, Sheet, useBackHandler, useToast } from './ui';
 import { downloadMediaUrl, fetchMediaBlob, isInternalMediaUrl, normalizeMediaUrl } from '../lib/files';
-import { Capacitor } from '@capacitor/core';
-import { CachedImg } from './CachedImg';
 import { VideoCard, videoLinksIn } from './VideoUpload';
+import { CachedImg } from './CachedImg';
 
 
 /* ---------- Server roles ka rang ---------- */
@@ -347,6 +347,9 @@ export function MessageFeed({ items, byId, onReply, canDelete, onDelete, onOpenU
           {!isEditing && m.body && videoLinksIn(m.body).map((u) => <VideoCard key={u} url={u} title={videoTitle(m.body, u)} compact />)}
           {!isEditing && m.body && audioLinksIn(m.body).map((a) => <AudioCard key={a.url} url={a.url} name={a.name} />)}
           {!isEditing && m.body && docLinksIn(m.body).map((doc) => <DocCard key={doc.url} url={doc.url} name={doc.name} />)}
+          {!isEditing && m.body && imageLinksIn(m.body).map((im) => (
+            <button key={im.url} className="fmsg-img" onClick={() => onImage?.(im.url)} aria-label="Image bari dekhein"><CachedImg src={im.url} alt={im.name} loading="lazy" /></button>
+          ))}
           {m.image_url && (
             <button className="fmsg-img" onClick={() => onImage?.(m.image_url!)} aria-label="Image bari dekhein">
               <CachedImg src={m.image_url} alt="Bheji gayi image" loading="lazy" />
@@ -433,13 +436,13 @@ export function MessageFeed({ items, byId, onReply, canDelete, onDelete, onOpenU
 }
 
 /** v20: Chat text se internal media lines (🎬/🎵/📎 + pixeldrain/ibb URL) chhupana taake user ko sirf clean card dikhe */
-function visibleChatText(body: string): string {
+export function visibleChatText(body: string): string {
   const lines = body.split('\n');
   const out: string[] = [];
   for (let i = 0; i < lines.length; i++) {
     const cur = lines[i].trim();
     const next = i + 1 < lines.length ? lines[i + 1].trim() : '';
-    if ((cur.startsWith('🎬') || cur.startsWith('🎵') || cur.startsWith('📎')) && isInternalMediaUrl(next)) {
+    if ((cur.startsWith('🎬') || cur.startsWith('🎵') || cur.startsWith('📎') || cur.startsWith('🖼')) && isInternalMediaUrl(next)) {
       i++; // skip both label line and internal URL line
       continue;
     }
@@ -485,6 +488,8 @@ function docLinksIn(text: string): { url: string; name: string }[] {
 function extractDownloadable(m: FeedItem): { url: string; name: string } | null {
   if (m.image_url) return { url: m.image_url, name: 'khr-image-' + m.id.slice(0, 8) + '.png' };
   const body = m.body || '';
+  const imgs = imageLinksIn(body);
+  if (imgs.length) return { url: imgs[0].url, name: imgs[0].name.replace(/[^\w.\s-]+/g, '_') + '.png' };
   const vids = videoLinksIn(body);
   if (vids.length) {
     const u = vids[0];
@@ -497,6 +502,37 @@ function extractDownloadable(m: FeedItem): { url: string; name: string } | null 
   const docs = docLinksIn(body);
   if (docs.length) return { url: docs[0].url, name: docs[0].name };
   return null;
+}
+
+/** v24: channel (card) ke messages mein image: "🖼 naam" ke neeche ImgBB ka link */
+export function imageLinksIn(text: string): { url: string; name: string }[] {
+  const out: { url: string; name: string }[] = [];
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const prev = i > 0 ? lines[i - 1].trim() : '';
+    if (!prev.startsWith('🖼')) continue;
+    for (const m of lines[i].matchAll(/https?:\/\/[^\s<>"']+/g)) {
+      if (!out.some((x) => x.url === m[0])) out.push({ url: m[0], name: prev.replace(/^🖼\s*/, '') || 'Image' });
+    }
+  }
+  return out.slice(0, 4);
+}
+
+/** message ke andar ki sab media: image, video, audio, document (channel card ki chat ke liye) */
+export function ChatMedia({ body, onImage }: { body: string; onImage?: (url: string, name?: string) => void }) {
+  if (!body) return null;
+  return (
+    <>
+      {imageLinksIn(body).map((im) => (
+        <button key={im.url} type="button" className="fmsg-img" onClick={() => onImage?.(im.url, im.name)} aria-label="Image bari dekhein">
+          <CachedImg src={im.url} alt={im.name} loading="lazy" />
+        </button>
+      ))}
+      {videoLinksIn(body).map((u) => <VideoCard key={u} url={u} title={videoTitle(body, u)} compact />)}
+      {audioLinksIn(body).map((a) => <AudioCard key={a.url} url={a.url} name={a.name} />)}
+      {docLinksIn(body).map((doc) => <DocCard key={doc.url} url={doc.url} name={doc.name} />)}
+    </>
+  );
 }
 
 function AudioCard({ url, name }: { url: string; name: string }) {
@@ -789,15 +825,10 @@ export function Composer({ placeholder, disabledNote, replyTo, onCancelReply, on
   );
 }
 
-/**
- * Image bari dekhne ke liye.
- * v24: image hamesha window mein fit hoti hai; Download / Open in browser / Close wali patti hamesha nazar aati hai
- * (window chhoti ho to image chhoti, patti wahi rehti). Image click par 100% / fit badalti hai.
- */
+/** Image bari dekhne ke liye — image poori window mein fit hoti hai, neeche ke buttons har size mein nazar aate hain */
 export function ImageViewer({ url, onClose, name }: { url: string; onClose: () => void; name?: string }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
-  const [full, setFull] = useState(false);
   useBackHandler(true, onClose);
   useEffect(() => {
     const k = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -810,22 +841,19 @@ export function ImageViewer({ url, onClose, name }: { url: string; onClose: () =
     catch (e) { toast(errorText(e)); }
     finally { setBusy(false); }
   }
-  function openBrowser() {
-    const target = normalizeMediaUrl(url);
-    window.open(target, Capacitor.isNativePlatform() ? '_system' : '_blank', 'noopener,noreferrer');
-  }
-  return (
+  // body par portal: sheet / card ke andar se khule tab bhi poori window mein fit ho
+  return createPortal(
     <div className="lightbox" role="dialog" aria-label="Image">
-      <div className={'lb-stage' + (full ? ' full' : '')} onClick={onClose}>
-        <CachedImg src={url} alt="" className="lb-img" onClick={(e) => { e.stopPropagation(); setFull((v) => !v); }} title={full ? 'Window mein fit karein' : 'Asli size par dekhein'} />
+      <div className="lb-stage" onClick={onClose}>
+        <CachedImg className="lb-img" src={url} alt="" onClick={(e) => e.stopPropagation()} />
       </div>
       <div className="lb-bar" onClick={(e) => e.stopPropagation()}>
         <button type="button" className="btn primary sm" disabled={busy} onClick={dl}>{busy ? 'Downloading…' : '⬇ Download'}</button>
-        <button type="button" className="btn sm" onClick={openBrowser}>🌐 Open in browser</button>
-        <button type="button" className="btn sm" onClick={() => setFull((v) => !v)}>{full ? '⤢ Fit' : '🔍 100%'}</button>
-        <button type="button" className="btn sm" onClick={onClose}>✕ Close</button>
+        <button type="button" className="btn sm" onClick={() => window.open(url, '_blank', 'noopener,noreferrer')}>↗ Browser mein kholein</button>
+        <button type="button" className="btn sm" onClick={onClose}>✕ Band karein</button>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 

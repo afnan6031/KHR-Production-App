@@ -1,66 +1,100 @@
 /**
- * v24: Download ka hisaab — kitne MB, kitni raftar, kitna waqt baqi.
- * downloadMediaUrl() har download yahan darj karta hai; DownloadTray usay screen par dikhata hai.
+ * v24: Download tracker — har download ki live halat: kitne MB hui, kul kitne MB, speed (MB/s), kitna waqt baqi.
+ * `downloadMediaUrl` (files.ts) khud is mein register hota hai, is liye app ka har download tray mein nazar aata hai.
  */
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState } from 'react';
 
-export interface DlTask {
+export interface DlItem {
   id: string;
   name: string;
   loaded: number;
-  /** 0 = size maloom nahi */
-  total: number;
-  /** bytes / second */
-  speed: number;
-  state: 'run' | 'save' | 'done' | 'err' | 'cancel';
+  total: number; // 0 = maloom nahi
+  speed: number; // bytes / second
+  status: 'run' | 'done' | 'err';
   msg?: string;
-  fromCache?: boolean;
-  startedAt: number;
+  from: 'net' | 'cache';
 }
 
-let tasks: DlTask[] = [];
-const ctls = new Map<string, AbortController>();
+let items: DlItem[] = [];
 const subs = new Set<() => void>();
-const emit = () => { tasks = [...tasks]; subs.forEach((f) => f()); };
+const emit = () => subs.forEach((f) => f());
+const patch = (id: string, p: Partial<DlItem>) => { items = items.map((x) => (x.id === id ? { ...x, ...p } : x)); emit(); };
+const remove = (id: string) => { items = items.filter((x) => x.id !== id); emit(); };
 
-export function useDownloads(): DlTask[] {
-  return useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => tasks);
+export interface DlTracker {
+  id: string;
+  signal: AbortSignal;
+  update: (loaded: number, total: number) => void;
+  fromCache: () => void;
+  done: (msg: string) => void;
+  fail: (msg: string) => void;
 }
 
-export function startTask(name: string): { task: DlTask; signal: AbortSignal } {
+const ctls = new Map<string, AbortController>();
+
+export function trackDownload(name: string): DlTracker {
+  const id = Math.random().toString(36).slice(2);
   const ctl = new AbortController();
-  const task: DlTask = { id: Math.random().toString(36).slice(2), name, loaded: 0, total: 0, speed: 0, state: 'run', startedAt: Date.now() };
-  ctls.set(task.id, ctl);
-  tasks = [task, ...tasks].slice(0, 6);
+  ctls.set(id, ctl);
+  items = [...items, { id, name, loaded: 0, total: 0, speed: 0, status: 'run', from: 'net' }];
   emit();
-  return { task, signal: ctl.signal };
+  let lastT = performance.now();
+  let lastL = 0;
+  let speed = 0;
+  let lastEmit = 0;
+  const finish = (st: 'done' | 'err', msg: string, wait: number) => {
+    ctls.delete(id);
+    patch(id, { status: st, msg, speed: 0 });
+    window.setTimeout(() => remove(id), wait);
+  };
+  return {
+    id,
+    signal: ctl.signal,
+    update(loaded, total) {
+      const now = performance.now();
+      const dt = now - lastT;
+      if (dt >= 400) {
+        const inst = ((loaded - lastL) / dt) * 1000;
+        speed = speed ? speed * 0.6 + inst * 0.4 : inst; // halka smooth
+        lastT = now;
+        lastL = loaded;
+      }
+      if (now - lastEmit < 120 && loaded < total) return; // UI ko baar baar na chhero
+      lastEmit = now;
+      patch(id, { loaded, total, speed });
+    },
+    fromCache() { patch(id, { from: 'cache' }); },
+    done(msg) { finish('done', msg, 3500); },
+    fail(msg) { finish('err', msg, 6000); }
+  };
 }
 
-/** raftar: pichle ~2 second ka average */
-const samples = new Map<string, { t: number; b: number }[]>();
-export function progress(task: DlTask, loaded: number, total: number) {
-  const now = performance.now();
-  const s = samples.get(task.id) || [];
-  s.push({ t: now, b: loaded });
-  while (s.length > 2 && now - s[0].t > 2000) s.shift();
-  samples.set(task.id, s);
-  const first = s[0];
-  const dt = (now - first.t) / 1000;
-  task.loaded = loaded;
-  if (total > 0) task.total = total;
-  task.speed = dt > 0.25 ? (loaded - first.b) / dt : task.speed;
-  emit();
+export function cancelDownload(id: string) {
+  ctls.get(id)?.abort();
+}
+export function dismissDownload(id: string) {
+  remove(id);
 }
 
-export function finish(task: DlTask, state: 'done' | 'err' | 'cancel', msg?: string) {
-  task.state = state;
-  task.msg = msg;
-  task.speed = 0;
-  ctls.delete(task.id);
-  samples.delete(task.id);
-  emit();
-  window.setTimeout(() => dismiss(task.id), state === 'err' ? 12000 : 5000);
+export function useDownloads(): DlItem[] {
+  const [, bump] = useState(0);
+  useEffect(() => {
+    const f = () => bump((x) => x + 1);
+    subs.add(f);
+    return () => { subs.delete(f); };
+  }, []);
+  return items;
 }
-export function setSaving(task: DlTask) { task.state = 'save'; emit(); }
-export function dismiss(id: string) { tasks = tasks.filter((t) => t.id !== id); emit(); }
-export function cancelTask(id: string) { ctls.get(id)?.abort(); }
+
+/* ---------- dikhane ke liye text ---------- */
+export const fmtBytes = (n: number): string => {
+  if (n < 1024 * 1024) return Math.max(0.1, n / 1024).toFixed(0) + ' KB';
+  if (n < 1024 * 1024 * 1024) return (n / 1048576).toFixed(1) + ' MB';
+  return (n / 1073741824).toFixed(2) + ' GB';
+};
+export const fmtSpeed = (bps: number): string => (bps >= 1048576 ? (bps / 1048576).toFixed(1) + ' MB/s' : Math.max(0, bps / 1024).toFixed(0) + ' KB/s');
+export function fmtEta(it: DlItem): string {
+  if (!it.total || it.speed < 1024) return '';
+  const s = Math.max(0, Math.round((it.total - it.loaded) / it.speed));
+  return s >= 60 ? Math.floor(s / 60) + ' min ' + (s % 60) + ' s' : s + ' s';
+}

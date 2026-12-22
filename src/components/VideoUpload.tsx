@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { checkVideoFile, embedUrl, mb, uploadToGofile, UploadCancelled, videoKind, type UploadProgress } from '../lib/gofile';
-import { downloadMediaUrl, isInternalMediaUrl } from '../lib/files';
+import { downloadMediaUrl, fetchMediaBlob, isInternalMediaUrl } from '../lib/files';
+import { blobUrlFor, cacheGet } from '../lib/mediaCache';
 import { errorText } from '../lib/utils';
 import { useToast } from './ui';
 
@@ -135,6 +136,21 @@ export function VideoCard({ url, title, compact }: { url: string; title?: string
   const emb = embedUrl(url);
   const kind = videoKind(url);
   void kind;
+  // v24: download ki hui video app ki storage se (internet ke baghair bhi); na ho to network, phir blob fallback
+  const [vsrc, setVsrc] = useState<string | null>(null);
+  const [triedBlob, setTriedBlob] = useState(false);
+  useEffect(() => {
+    if (!play || emb?.type !== 'video') return;
+    let alive = true;
+    cacheGet(url).then((b) => { if (alive && b) setVsrc(blobUrlFor(url, b)); });
+    return () => { alive = false; };
+  }, [play, url]); // eslint-disable-line react-hooks/exhaustive-deps
+  async function onVidErr() {
+    if (triedBlob) return;
+    setTriedBlob(true);
+    const b = await fetchMediaBlob(url);
+    if (b) setVsrc(blobUrlFor(url, b));
+  }
 
   async function download() {
     setDlBusy(true);
@@ -152,7 +168,7 @@ export function VideoCard({ url, title, compact }: { url: string; title?: string
     <div className={'vcard' + (compact ? ' compact' : '')}>
       {play && emb ? (
         emb.type === 'video' ? (
-          <video className="vcard-player" src={emb.src} controls autoPlay playsInline controlsList="nodownload" />
+          <video className="vcard-player" src={vsrc || emb.src} controls autoPlay playsInline controlsList="nodownload" onError={onVidErr} />
         ) : (
           <iframe className="vcard-player" src={emb.src} title={title || 'Video'} allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowFullScreen />
         )

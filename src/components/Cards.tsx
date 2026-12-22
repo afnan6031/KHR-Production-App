@@ -4,6 +4,7 @@ import { FB_ROLE, type Channel } from '../lib/types';
 import { CHANNEL_PERF_RULES, addDays, channelPerf, fmtDate, inPeriod, isToday, periodOf, perfClass, roleClass, roleTimeText, scheduleText, scoreOf, taskState, timeLine, todayKey } from '../lib/utils';
 import { Bar, Week } from './ui';
 import { ChannelTools } from './Videos';
+import { ChannelBadges, ChannelControls } from './ChannelControls';
 
 /** har channel ka apna halka rang (id se) */
 export function channelHue(id: string): number {
@@ -109,7 +110,7 @@ export function MemberCard({ ch, roles, onOpen, userId, size = 'l' }: { ch: Chan
       <div {...cardProps(onOpen, ch.id, size)}>
         <span className="cl-name">
           <b>{ch.name}</b>
-          {isToday(ch) && <span className="live">Aaj</span>}
+          {(isToday(ch) || ch.paused || d.isHoliday(ch.id)) && <ChannelBadges ch={ch} today={false} />}
         </span>
         <span className="cl-roles">{roles.map((r) => <span key={r} className={'role sm ' + roleClass(r)}>{r}</span>)}</span>
         <span className="cl-num"><small>{me ? 'Meri' : 'User'}</small><b className={'num ' + (ms.score == null ? 'muted' : perfClass(ms.score))}>{ms.score == null ? '—' : ms.score + '%'}</b></span>
@@ -123,7 +124,7 @@ export function MemberCard({ ch, roles, onOpen, userId, size = 'l' }: { ch: Chan
     <div {...cardProps(onOpen, ch.id, size)}>
       <div className="card-top">
         <span className="eyebrow">{roles.length ? `${roles.length} role${roles.length > 1 ? 's' : ''}` : '👁 Sirf dekhne ke liye'}</span>
-        {isToday(ch) && <span className="live">Aaj kaam</span>}
+        {(isToday(ch) || ch.paused || d.isHoliday(ch.id)) && <ChannelBadges ch={ch} />}
       </div>
       <div>
         <h3>{ch.name}</h3>
@@ -147,7 +148,7 @@ export function MemberCard({ ch, roles, onOpen, userId, size = 'l' }: { ch: Chan
         <div className="metric">
           <div className="l">Aaj ke tasks</div>
           <div className="v">{tc.total ? `${tc.done}/${tc.total}` : '—'}</div>
-          {size !== 's' && <div className="s">{tc.total ? 'complete' : 'Aaj kaam nahi'}</div>}
+          {size !== 's' && <div className="s">{tc.total ? 'complete' : ch.paused ? 'Channel pause' : d.isHoliday(ch.id) ? 'Aaj chutti' : 'Aaj kaam nahi'}</div>}
         </div>
       </div>
       {size === 'l' && (
@@ -157,6 +158,7 @@ export function MemberCard({ ch, roles, onOpen, userId, size = 'l' }: { ch: Chan
         </div>
       )}
       <ChannelTools channelId={ch.id} showToday={size === 'l'} compact={size !== 'l'} />
+      <ChannelControls ch={ch} compact={size !== 'l'} />
     </div>
   );
 }
@@ -173,7 +175,7 @@ export function OwnerCard({ ch, onOpen, size = 'l' }: { ch: Channel; onOpen: () 
       <div {...cardProps(onOpen, ch.id, size)}>
         <span className="cl-name">
           <b>{ch.name}</b>
-          {isToday(ch) && <span className="live">Aaj</span>}
+          {(isToday(ch) || ch.paused || d.isHoliday(ch.id)) && <ChannelBadges ch={ch} today={false} />}
         </span>
         <span className="cl-roles muted tiny">{scheduleText(ch)} · {members.length} log · {roleN} roles</span>
         <span className="cl-num"><small>Performance</small><b className={'num ' + (cp.pct == null ? 'muted' : perfClass(cp.pct))}>{cp.pct == null ? '—' : cp.pct + '%'}</b></span>
@@ -186,7 +188,7 @@ export function OwnerCard({ ch, onOpen, size = 'l' }: { ch: Channel; onOpen: () 
     <div {...cardProps(onOpen, ch.id, size)}>
       <div className="card-top">
         <span className="eyebrow">{scheduleText(ch)}</span>
-        {isToday(ch) && <span className="live">Aaj kaam</span>}
+        {(isToday(ch) || ch.paused || d.isHoliday(ch.id)) && <ChannelBadges ch={ch} />}
       </div>
       <div>
         <h3>{ch.name}</h3>
@@ -197,7 +199,7 @@ export function OwnerCard({ ch, onOpen, size = 'l' }: { ch: Channel; onOpen: () 
         <div className="metric">
           <div className="l">Aaj ke tasks</div>
           <div className="v">{tc.total ? `${tc.done}/${tc.total}` : '—'}</div>
-          {size !== 's' && <div className="s">{tc.total ? 'complete' : 'Aaj kaam nahi'}</div>}
+          {size !== 's' && <div className="s">{tc.total ? 'complete' : ch.paused ? 'Channel pause' : d.isHoliday(ch.id) ? 'Aaj chutti' : 'Aaj kaam nahi'}</div>}
         </div>
       </div>
       {size === 'l' && cp.roles.some((r) => r.pct != null) && (
@@ -228,6 +230,7 @@ export function OwnerCard({ ch, onOpen, size = 'l' }: { ch: Channel; onOpen: () 
         </div>
       )}
       <ChannelTools channelId={ch.id} showToday={size === 'l'} compact={size !== 'l'} />
+      <ChannelControls ch={ch} compact={size !== 'l'} />
     </div>
   );
 }
@@ -250,6 +253,7 @@ export function useMyCards(onlyToday: boolean, userId?: string) {
     .forEach((ch) => {
       const roles = d.rolesOf(ch.id, uid);
       if (onlyToday) {
+        if (ch.paused && roles.length) { out.push({ ch, roles }); return; }
         const onlyFb = roles.length > 0 && roles.every((r) => r === FB_ROLE);
         // Facebook Manager: sirf wo channel jahan us ka task pending hai
         if (onlyFb ? !busy.has(ch.id) : !(isToday(ch) || busy.has(ch.id))) return;

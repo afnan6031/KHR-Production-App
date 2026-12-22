@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { CachedImg } from './CachedImg';
 import { useData } from '../lib/data';
 import type { Task, TaskState } from '../lib/types';
 import { REJECT_PENALTY, errorText, fmtClock, fmtDate, graceEnd, notStarted, periodOf, roleClass, taskState, todayKey, type PeriodKind, type Score, fmtWhen } from '../lib/utils';
 import { Seg, Sheet, useToast } from './ui';
 import { TaskSheet } from './TaskSheet';
 import { TaskTimer } from './Timer';
+import { HolidayStrip } from './ChannelControls';
 import { ROLE_WORK, TaskWorkSheet, needsWork } from './TaskWork';
+import { CachedImg } from './CachedImg';
 
 /* ================= One task row ================= */
 export function TaskItem({ task, now, showName, showChannel = true, onOpenChannel, onReject }: {
@@ -286,6 +287,7 @@ export function TaskBoard({ tasks, now, showName, onOpenChannel, emptyAll, empty
             </div>
             <button type="button" className="btn sm" onClick={() => setActive(null)}>Band karein ✕</button>
           </div>
+          {active === 'pending' && <HolidayStrip channelIds={tasks.filter((t) => t.day === todayKey() && t.kind === 'daily').map((t) => t.channel_id)} />}
           {!activeList.length ? (
             <p className="muted small m0">{activeSec.empty}</p>
           ) : (

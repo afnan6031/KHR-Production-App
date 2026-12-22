@@ -77,6 +77,19 @@ export interface Channel {
   role_times: Record<string, RoleTime>;
   created_at: string;
   updated_at: string;
+  /** v24: owner ne channel pause kiya (team ko card dikhta hai, lekin koi task nahi banta) */
+  paused?: boolean;
+  paused_at?: string | null;
+  /** v24: dobara chalu karne ki date (pause ke dinon ka kaam wapas nahi banta) */
+  resumed_on?: string | null;
+}
+
+/** v24: channel ki chutti — us din us channel ka koi task nahi */
+export interface ChannelHoliday {
+  channel_id: string;
+  day: string;
+  created_by: string | null;
+  created_at: string;
 }
 
 export interface RoleTime {

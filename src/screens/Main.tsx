@@ -6,6 +6,7 @@ import { visibleTask, CHANNEL_PERF_RULES, channelTimeline, fmtDate, fmtTime, toM
 import { CardSizePicker, MemberCard, OwnerCard, useCardSize, useChannelPerf, useMyCards } from '../components/Cards';
 import { Bar, Fold, Logo, Seg, Week, useNow } from '../components/ui';
 import { TaskBoard } from '../components/Tasks';
+import { ChannelBadges, ChannelControls } from '../components/ChannelControls';
 import { VideoBrowser, VideosSheet } from '../components/Videos';
 import { ChatSheet } from '../components/Chat';
 import { boardTasks } from './Home';
@@ -210,7 +211,7 @@ export function ChannelScreen({ channel, onBack, onEdit, onPerf, openProgress }:
             ))}
           </div>
         )}
-        <h1>{channel.name}</h1>
+        <h1>{channel.name} {(channel.paused || d.isHoliday(channel.id)) && <ChannelBadges ch={channel} today={false} />}</h1>
         {channel.about && <p className="pre">{channel.about}</p>}
         <div className="foot">
           <Week ch={channel} />
@@ -224,6 +225,7 @@ export function ChannelScreen({ channel, onBack, onEdit, onPerf, openProgress }:
             <button className="btn sm" onClick={onPerf}>Performance dein</button>
           </div>
         )}
+        <ChannelControls ch={channel} />
       </div>
 
       {/* v11: Videos sab se upar — Aaj ki videos / Purani videos, har video ka apna card */}
