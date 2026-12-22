@@ -15,5 +15,11 @@ contextBridge.exposeInMainWorld('khrDesktop', {
     ipcRenderer.on('khr-pd-progress', h);
     return () => ipcRenderer.removeListener('khr-pd-progress', h);
   },
-  fetchBytes: (url) => ipcRenderer.invoke('khr-fetch-bytes', url)
+  fetchBytes: (url) => ipcRenderer.invoke('khr-fetch-bytes', url),
+  // v25: app ke folder mein media cache (restart / offline ke baad bhi)
+  cacheGet: (url) => ipcRenderer.invoke('khr-cache-get', url),
+  cachePut: (url, bytes, type) => ipcRenderer.invoke('khr-cache-put', url, bytes, type),
+  cacheFetch: (url) => ipcRenderer.invoke('khr-cache-fetch', url),
+  cacheInfo: () => ipcRenderer.invoke('khr-cache-info'),
+  cacheClear: () => ipcRenderer.invoke('khr-cache-clear')
 });

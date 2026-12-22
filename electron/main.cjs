@@ -180,6 +180,93 @@ ipcMain.handle('khr-fetch-bytes', async (_e, url) => {
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return { type: r.headers.get('content-type') || 'audio/mpeg', bytes: Buffer.from(await r.arrayBuffer()) };
 });
+
+// v25: Media disk cache — jo image / file ek dafa aa gayi wo app ke folder mein save (PC restart ke baad bhi, offline bhi).
+// Pehle app ki exe wale folder mein "KHR-Cache"; wahan likhne ki ijazat na ho (jaise Program Files) to AppData mein.
+const crypto = require('crypto');
+let _cdir = null;
+function cacheDir() {
+  if (_cdir) return _cdir;
+  const cands = [path.join(path.dirname(process.execPath), 'KHR-Cache'), path.join(app.getPath('userData'), 'KHR-Cache')];
+  for (const c of cands) {
+    try {
+      fs.mkdirSync(c, { recursive: true });
+      const t = path.join(c, '.w');
+      fs.writeFileSync(t, '1');
+      fs.unlinkSync(t);
+      return (_cdir = c);
+    } catch { /* agla */ }
+  }
+  return null;
+}
+const ckey = (url) => crypto.createHash('sha1').update(String(url)).digest('hex');
+const CACHE_MAX = 3 * 1024 * 1024 * 1024;
+let cachePuts = 0;
+function cacheWrite(url, bytes, type) {
+  const d = cacheDir();
+  if (!d || !bytes || !bytes.length || bytes.length > 500 * 1024 * 1024) return false;
+  const k = ckey(url);
+  fs.writeFileSync(path.join(d, k + '.bin'), bytes);
+  fs.writeFileSync(path.join(d, k + '.json'), JSON.stringify({ url: String(url), type: type || 'application/octet-stream', size: bytes.length }));
+  if (++cachePuts % 25 === 0) cacheEvict();
+  return true;
+}
+function cacheEvict() {
+  const d = cacheDir();
+  if (!d) return;
+  try {
+    const items = fs.readdirSync(d).filter((f) => f.endsWith('.bin')).map((f) => { const st = fs.statSync(path.join(d, f)); return { f, size: st.size, at: st.mtimeMs }; });
+    let total = items.reduce((a, b) => a + b.size, 0);
+    if (total <= CACHE_MAX) return;
+    items.sort((a, b) => a.at - b.at);
+    for (const it of items) {
+      if (total <= CACHE_MAX * 0.85) break;
+      try { fs.unlinkSync(path.join(d, it.f)); fs.unlinkSync(path.join(d, it.f.replace(/\.bin$/, '.json'))); } catch { /* koi baat nahi */ }
+      total -= it.size;
+    }
+  } catch { /* koi baat nahi */ }
+}
+ipcMain.handle('khr-cache-get', (_e, url) => {
+  const d = cacheDir();
+  if (!d) return null;
+  try {
+    const k = ckey(url);
+    const bin = path.join(d, k + '.bin');
+    const meta = JSON.parse(fs.readFileSync(path.join(d, k + '.json'), 'utf8'));
+    const bytes = fs.readFileSync(bin);
+    const now = new Date();
+    fs.utimesSync(bin, now, now); // istemal hui: eviction mein peechhe
+    return { type: meta.type, bytes };
+  } catch { return null; }
+});
+ipcMain.handle('khr-cache-put', (_e, url, bytes, type) => { try { return cacheWrite(url, Buffer.from(bytes), type); } catch { return false; } });
+// Main process khud download kar ke save karta hai (CORS ka masla nahi); pehle se ho to dobara nahi
+ipcMain.handle('khr-cache-fetch', async (_e, url) => {
+  if (!/^https:\/\//i.test(String(url))) return false;
+  const d = cacheDir();
+  if (!d) return false;
+  const k = ckey(url);
+  if (fs.existsSync(path.join(d, k + '.bin'))) return true;
+  try {
+    const r = await fetch(url, { headers: { 'User-Agent': 'KHR-Production/1.0 (Windows)' } });
+    if (!r.ok) return false;
+    return cacheWrite(url, Buffer.from(await r.arrayBuffer()), r.headers.get('content-type') || '');
+  } catch { return false; }
+});
+ipcMain.handle('khr-cache-info', () => {
+  const d = cacheDir();
+  if (!d) return { dir: '', bytes: 0, count: 0 };
+  try {
+    const bins = fs.readdirSync(d).filter((f) => f.endsWith('.bin'));
+    return { dir: d, bytes: bins.reduce((a, f) => a + fs.statSync(path.join(d, f)).size, 0), count: bins.length };
+  } catch { return { dir: d, bytes: 0, count: 0 }; }
+});
+ipcMain.handle('khr-cache-clear', () => {
+  const d = cacheDir();
+  if (!d) return false;
+  try { for (const f of fs.readdirSync(d)) if (/\.(bin|json)$/.test(f)) fs.unlinkSync(path.join(d, f)); } catch { /* koi baat nahi */ }
+  return true;
+});
 ipcMain.on('khr-attention', () => { if (win && !win.isFocused()) win.flashFrame(true); });
 ipcMain.on('khr-show', showWindow);
 
